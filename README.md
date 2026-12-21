@@ -112,11 +112,7 @@ That is a problem because the gradient term is multiplied by $c$. If $c$ goes ne
 **Non-ideal free energy.** Everything here uses an ideal free energy, where lithium always wants to spread out. A non-ideal one lets lithium atoms attract each other, so the material can split into lithium-rich and lithium-poor regions with a sharp boundary between them. I expect the fourth-order term to matter much more there, because it is what sets the width of that boundary.
 
 
-To run the radius study you need Firedrake installed:
 
-```
-python size_effect/size_compare_minimal.py
-```
 
 ## Parameters (silicon)
 
