@@ -8,8 +8,7 @@ I started from the model in the paper by Eidel and Ahmadi (see the reference at 
 
 This is a project done in collaboration with Professor Masoud Ahmadi, one of the authors of the paper.
 
-## Where I am
-
+Work produced so far:
 - [x] Pure diffusion (no stress)
 - [x] Diffusion coupled with stress
 - [x] Adding the fourth-order term
