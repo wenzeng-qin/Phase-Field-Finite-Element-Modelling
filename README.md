@@ -6,7 +6,7 @@ I started from the model in the paper by Eidel and Ahmadi (see the reference at 
 
 > **When is the fourth-order term actually big enough to matter?**
 
-This is a learning project, done in collaboration with Professor Masoud Ahmadi, one of the authors of the paper.
+This is a project done in collaboration with Professor Masoud Ahmadi, one of the authors of the paper.
 
 ## Where I am
 
