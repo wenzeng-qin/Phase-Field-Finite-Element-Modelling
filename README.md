@@ -1,88 +1,138 @@
 # Lithium Diffusion and Stress in Silicon Battery Electrodes
 
-Silicon can store a large amount of lithium, making it attractive for rechargeable batteries. However, it swells as lithium enters. Uneven swelling creates internal stress, which can contribute to damage and also change how quickly lithium moves.
+Silicon can store a lot of lithium, which makes it a promising battery material, but it swells as lithium goes in. The swelling creates stress, and the stress changes how the lithium moves. The work is to modelling this feedback in a single silicon nanowire using the finite element method in Python with [Firedrake](https://www.firedrakeproject.org/).
 
-The aim is to reproduce a published model of that feedback in silicon nanowire electrodes. It uses a phase-field formulation, which describes material behaviour through continuous fields and free energy, and the finite element method (FEM), which divides the electrode into small elements to solve the equations numerically.
+I started from the model in the paper by Eidel and Ahmadi (see the reference at the end). In their simulations they leave out the fourth-order "gradient energy" terms for convenience. The question I am looking at now is:
 
-Note: The code heavily utilises Firedrake, an external python library optimised for solving PDE with FEM. This repo is created for documenting the implementation of the code I have written in the computational project, where I will also be going through the results and possible Machine Learning extension. It is a collaboration with one of the coauthor of research paper Professor Masoud Ahmadi. 
+> **When is the fourth-order term actually big enough to matter?**
 
-**Status:** Agreement with the paper's results has not yet been established. The model studies lithium insertion into an individual electrode, rather than a complete battery.
+This is a learning project, done in collaboration with Professor Masoud Ahmadi, one of the authors of the paper.
 
-## Questions
+## Where I am
 
-1. When does stress peak at a location, and how does this relate to the arrival of the lithium concentration front?
-2. Which measurements best describe how quickly lithium spreads through the electrode?
-3. How much does stress change lithium transport compared with ordinary diffusion, and why?
-4. Does the charging process have distinct stages, and how do these depend on electrode size?
-5. How does the fastest local concentration change relate to the overall state-of-charge rate?
+- [x] Pure diffusion (no stress)
+- [x] Diffusion coupled with stress
+- [x] Adding the fourth-order term
+- [x] Changing the electrode radius $R$ and comparing it with the gradient length $l_c$
 
-## Main assumptions
 
-- **Geometry:** a solid cylindrical silicon nanowire with circular symmetry; a quarter of its cross-section can represent the full cross-section.
-- **Deformation:** small strains and linear, isotropic elasticity; no permanent plastic deformation or crack growth.
-- **Axial constraint:** plane strain, so expansion along the wire is prevented, although axial stress can develop.
-- **Mechanical balance:** deformation adjusts much faster than diffusion; inertia and body forces such as gravity are neglected.
-- **Constant properties:** temperature, elastic properties, partial molar volume and diffusivity remain constant during lithiation. Stress affects the transport driving force even though diffusivity itself is constant.
-- **Lithium entry:** surface reactions are sufficiently fast that the outer surface immediately reaches a fixed concentration, $c_{\max}$. Transport inside silicon limits the insertion rate.
-- **Initial and mechanical conditions:** the interior starts at uniform concentration $c_0$; the curved outer surface is mechanically free, with symmetry conditions on the cut edges.
-- **Numerical simplification:** following the paper, gradient-energy contributions are omitted from the simulated transport equation.
+## The model
 
-## Governing equations
-
-The unknowns are lithium concentration $c(\mathbf{x},t)$ and displacement $\mathbf{u}(\mathbf{x},t)$.
-
-**Free-energy starting point** combines chemical, elastic and concentration-gradient energy:
+The total free energy has a chemical part, an elastic part and a gradient part:
 
 $$
-F=\int_V\left(f_{\mathrm{chem}}+f_{\mathrm{el}}+\frac{\kappa}{2}|\nabla c|^2\right)\,dV.
+F=\int_V\left(f_c+f_u+\frac{k_c}{2}|\nabla c|^2\right)dV
 $$
 
-The gradient contribution motivates the full phase-field formulation, but its transport terms are dropped for reproduction of the paper's simulations.
-
-**Deformation and swelling** determine elastic stress:
+The last part says that sharp changes in concentration cost energy, and $k_c$ sets how much. Lithium then flows according to
 
 $$
-\boldsymbol\varepsilon=\frac12\left[\nabla\mathbf u+(\nabla\mathbf u)^T\right],\qquad
-\boldsymbol\varepsilon^{\mathrm{ch}}=\frac{\Omega(c-c_{\mathrm{ref}})}{3}\mathbf I,
+\mathbf J=-D\left[\nabla c-\frac{\Omega c}{R_gT}\nabla\sigma_h-\frac{k_c}{R_gT}\frac{c}{c_{\max}}\nabla(\nabla^2 c)\right],
+\qquad
+\frac{\partial c}{\partial t}=-\nabla\cdot\mathbf J
 $$
 
-$$
-\boldsymbol\sigma=\mathbb C:(\boldsymbol\varepsilon-\boldsymbol\varepsilon^{\mathrm{ch}}).
-$$
+The three terms are:
 
-**Mechanical equilibrium** balances internal forces. Hydrostatic stress is the average normal stress:
+1. **Normal diffusion**, from high to low concentration.
+2. **Stress**: lithium is pushed towards regions in tension ($\sigma_h$ is the hydrostatic stress).
+3. **Gradient energy**, the one the paper drops. It already has three derivatives in the flux, so it becomes fourth order in the full equation.
 
-$$
-\nabla\cdot\boldsymbol\sigma=\mathbf0,\qquad
-\sigma_h=\frac{\sigma_{xx}+\sigma_{yy}+\sigma_{zz}}3.
-$$
-
-**Lithium flux** includes concentration and stress gradients:
+The stress comes from solving mechanical equilibrium at the same time, with lithium causing a swelling strain:
 
 $$
-\mathbf J=-D\left[\nabla c-\frac{\Omega c}{R_gT}\nabla\sigma_h\right].
+\nabla\cdot\boldsymbol\sigma=\mathbf 0,\qquad
+\boldsymbol\sigma=\mathbb C:\left(\boldsymbol\varepsilon-\frac{\Omega(c-c_0)}{3}\mathbf I\right)
 $$
 
-**Lithium conservation** updates concentration as lithium moves:
+**Main assumptions:** a long solid cylinder that is the same in every direction around its axis (so I only need a 1D mesh along the radius), small elastic strains, plane strain, constant temperature, an ideal free energy, and a surface that is held at $c_{\max}$.
+
+### How I handled the fourth-order term
+
+Standard finite elements can't take four derivatives directly. So I solve for one extra unknown, $w=\nabla^2 c$ (in scaled form), which splits the fourth-order equation into two second-order ones. This needs a second condition at the surface. The paper doesn't give one, so I assumed $w=0$ there.
+
+I also raise the surface concentration gradually at the start instead of all at once, because a sudden jump made the concentration go negative and broke the solver.
+
+## The gradient length
+
+Comparing the gradient energy with the thermal energy $R_gT$ gives a length:
 
 $$
-\frac{\partial c}{\partial t}+\nabla\cdot\mathbf J=0.
+l_c=\sqrt{\frac{k_c}{R_gT}}
 $$
 
-Here, $\boldsymbol\varepsilon$ is strain, $\mathbb C$ is elastic stiffness, $\Omega$ is partial molar volume, $c_{\mathrm{ref}}$ is reference concentration, $\mathbf I$ is the identity tensor, $D$ is diffusivity, $R_g$ is the gas constant and $T$ is temperature. The colon denotes tensor contraction. Physical concentration is expressed in $\mathrm{mol/m^3}$.
+The paper gives no value for $k_c$, so I used $k_c=5.45\times10^{-15}$ J m²/mol, converted from the value in Chen et al. (2014) for silicon. At room temperature that gives $l_c\approx1.5$ nm.
 
-**Symmetric-cylinder check:** under the paper's assumptions, eliminating mechanics gives
+If I scale the position by the radius ($x=r/R$) and the time by the diffusion time ($\tau=Dt/R^2$), then $k_c$ and $R$ only appear together as
 
 $$
-\frac{\partial c}{\partial t}
-=\nabla\cdot\left[D(1+\Theta c)\nabla c\right],\qquad
-\Theta=\frac{2\Omega^2E}{9R_gT(1-\nu)},
+\left(\frac{l_c}{R}\right)^2=\frac{k_c}{R_gT R^2}
 $$
 
-where $E$ is Young's modulus and $\nu$ is Poisson's ratio. The paper relates diffusivity to molecular mobility $M$ through $D=Mk_BT$, where $k_B$ is Boltzmann's constant.
+So making the wire smaller does the same thing as making $k_c$ bigger. What matters is how the gradient length compares with the radius.
 
-Comparisons will examine concentration and stress profiles, front movement, local concentration rate $\partial c/\partial t$, its spatial maximum, and state of charge and its rate. Verification will include the ordinary-diffusion limit and checks that refining the mesh and time step no longer materially changes the results.
+## Results: effect of the radius
 
-## Reference
+I ran five radii with and without the fourth-order term. Each one is shown at the same scaled time, which is 10 s for the 100 nm wire.
 
-Bernhard Eidel and Masoud Ahmadi, *Insights into the Interplay of Diffusion and Stress in the Intercalation Dynamics of a Li-Ion Battery Electrode by Phase-Field Finite Element Modeling*. Manuscript dated 13 January 2020. Motivation and questions follow Section 1; assumptions and equations follow Sections 2-4.
+![Concentration profiles for five radii, with and without the fourth-order term](size_effect/size_compare_minimal.png)
+
+| $R$ (nm) | $l_c/R$ | Largest change in $c$ (% of $c_{\max}$) |
+|---:|---:|---:|
+| 100 | 0.01 | 0.02 |
+| 20 | 0.07 | 0.3 |
+| 5 | 0.30 | 3 |
+| 2 | 0.74 | 10 |
+| 1 | 1.48 | 22 |
+
+![Largest difference between the two models against l_c/R](size_effect/size_compare_vs_lc_over_R.png)
+
+What I take from this:
+
+- **At 100 nm the term hardly does anything**, so leaving it out at that size looks reasonable.
+- **It starts to be visible at around $l_c/R\approx0.3$**, which is $R\approx5$ nm for this $k_c$. Below that it clearly smooths the front and pushes it further in.
+- The effect is largest early in charging and fades as the wire fills.
+
+Part of the reason it takes such a small wire is the stress. For a cylinder, the stress term works like extra diffusion, $D(1+\Theta c)$ with $\Theta=\dfrac{2\Omega^2E}{9R_gT(1-\nu)}$. For silicon $\Theta c_{\max}\approx59$, so where the wire is nearly full, diffusion is about 60 times stronger and the gradient term has a lot to compete with.
+
+### Where it starts to break down
+
+Normal diffusion can never push the concentration below its starting value, but a fourth-order term can. In small wires there is a small dip just ahead of the front, and it gets deeper as $l_c/R$ grows. Up to the time shown above it stays positive. In longer runs with a separate finite volume code, it falls to about zero when the front reaches the centre, once $l_c/R$ is around 0.5 or more.
+
+That is a problem because the gradient term is multiplied by $c$. If $c$ goes negative the term changes sign and starts making the profile rougher instead of smoother. Also, once $R$ is about the same size as $l_c$, the wire is only about ten atoms across, so I wouldn't trust a continuum model there anyway.
+
+### Checks
+
+- Two runs with different $k_c$ and $R$ but the same $l_c/R$ gave the same result, as the scaling says they should.
+- For the 100 nm wire, refining the mesh and the time step converges, close to second order in space and first order in time.
+
+## Potential next step(updated December 2026)
+
+**Temperature.** $T$ appears in $l_c\propto1/\sqrt T$ and also in $\Theta$ and $D$, so I might vary it to see where the model breaks apart. From the formula, going from 250 K to 350 K only changes $l_c$ from about 1.6 to 1.4 nm, so temperature may turn out to be a weaker knob than radius.
+
+**Non-ideal free energy.** Everything here uses an ideal free energy, where lithium always wants to spread out. A non-ideal one lets lithium atoms attract each other, so the material can split into lithium-rich and lithium-poor regions with a sharp boundary between them. I expect the fourth-order term to matter much more there, because it is what sets the width of that boundary.
+
+
+To run the radius study you need Firedrake installed:
+
+```
+python size_effect/size_compare_minimal.py
+```
+
+## Parameters (silicon)
+
+| Symbol | Meaning | Value |
+|---|---|---|
+| $E$ | Young's modulus | 80 GPa |
+| $\nu$ | Poisson's ratio | 0.22 |
+| $\Omega$ | Partial molar volume | $8.5\times10^{-6}$ m³/mol |
+| $D$ | Diffusivity | $2.06\times10^{-18}$ m²/s |
+| $T$ | Temperature | 298.15 K |
+| $c_0$ | Starting concentration | 1 kmol/m³ |
+| $c_{\max}$ | Surface concentration | 88.67 kmol/m³ |
+| $k_c$ | Gradient energy coefficient | $5.45\times10^{-15}$ J m²/mol |
+
+## References
+
+- B. Eidel and M. Ahmadi, *Insights into the Interplay of Diffusion and Stress in the Intercalation Dynamics of a Li-Ion Battery Electrode by Phase-Field Finite Element Modeling*. Manuscript, 13 January 2020.
+- L. Chen et al., *A phase-field model coupled with large elasto-plastic deformation: application to lithiated silicon electrodes*, J. Electrochem. Soc. 161 (2014) F3164. [doi:10.1149/2.0171411jes](https://doi.org/10.1149/2.0171411jes)
